@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" role="img" aria-label="How termwatch runs">
+  <rect width="1200" height="280" fill="#07090d"/>
+  <text x="48" y="64" fill="#a78bfa" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" letter-spacing="3">HOW TERMWATCH RUNS</text>
+  <rect x="48" y="120" width="240" height="72" rx="8" fill="#10151c" stroke="#a78bfa"/>
+  <text x="168" y="162" text-anchor="middle" fill="#e7eef7" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="18">fetch</text>
+  <path d="M288 156 H324" stroke="#a78bfa" stroke-width="2"/>
+  <rect x="336" y="120" width="240" height="72" rx="8" fill="#10151c" stroke="#a78bfa"/>
+  <text x="456" y="162" text-anchor="middle" fill="#e7eef7" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="18">analyze</text>
+  <path d="M576 156 H612" stroke="#a78bfa" stroke-width="2"/>
+  <rect x="624" y="120" width="240" height="72" rx="8" fill="#10151c" stroke="#a78bfa"/>
+  <text x="744" y="162" text-anchor="middle" fill="#e7eef7" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="18">csv</text>
+  <path d="M864 156 H900" stroke="#a78bfa" stroke-width="2"/>
+  <rect x="912" y="120" width="240" height="72" rx="8" fill="#10151c" stroke="#a78bfa"/>
+  <text x="1032" y="162" text-anchor="middle" fill="#e7eef7" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="18">json</text>
+</svg>
