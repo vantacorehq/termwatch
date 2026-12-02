@@ -90,7 +90,7 @@ class StorageTests(unittest.TestCase):
 
     def test_append_repairs_stale_csv_from_canonical_json(self):
         self.storage.append_entry(entry("1"))
-        self.storage.csv_path.write_text("partial,csv\\n", encoding="utf-8")
+        self.storage.csv_path.write_text("partial,csv\n", encoding="utf-8")
         self.storage.append_entry(entry("2"))
         rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
         self.assertEqual([row["tweet_id"] for row in rows], ["1", "2"])
