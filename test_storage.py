@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from tw_storage import CSV_FIELDS, SEEN_LIMIT, Storage
@@ -112,6 +113,16 @@ class StorageTests(unittest.TestCase):
 
         rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
         self.assertEqual([row["tweet_id"] for row in rows], ["1", "2"])
+
+    def test_csv_write_failure_is_repaired_from_jsonl_on_next_append(self):
+        self.storage.append_entry(entry("1"))
+        with patch.object(csv.DictWriter, "writerow", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.storage.append_entry(entry("2"))
+
+        self.storage.append_entry(entry("3"))
+        rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual([row["tweet_id"] for row in rows], ["1", "2", "3"])
 
     def test_atomic_writes_leave_no_temporary_files(self):
         self.storage.append_entry(entry("1"))
