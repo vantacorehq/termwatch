@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,6 +93,23 @@ class StorageTests(unittest.TestCase):
         self.storage.append_entry(entry("1"))
         self.storage.csv_path.write_text("partial,csv\n", encoding="utf-8")
         self.storage.append_entry(entry("2"))
+        rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual([row["tweet_id"] for row in rows], ["1", "2"])
+
+    def test_same_size_csv_header_edit_with_restored_mtime_is_detected(self):
+        self.storage.append_entry(entry("1"))
+        stat = self.storage.csv_path.stat()
+        original = self.storage.csv_path.read_bytes()
+        damaged = original.replace(b"tweet_id", b"tweet_ix", 1)
+        self.assertEqual(len(damaged), len(original))
+        self.storage.csv_path.write_bytes(damaged)
+        os.utime(
+            self.storage.csv_path,
+            ns=(stat.st_atime_ns, stat.st_mtime_ns),
+        )
+
+        self.storage.append_entry(entry("2"))
+
         rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
         self.assertEqual([row["tweet_id"] for row in rows], ["1", "2"])
 
