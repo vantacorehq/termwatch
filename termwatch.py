@@ -5,6 +5,7 @@ Usage: python termwatch.py <run|analyze|report> ...
 
 import argparse
 import json
+import re
 import sys
 
 from tw_config import GEMINI_KEY_VAR, X_TOKEN_VAR, ConfigError, get_secret, load_env_file
@@ -16,10 +17,16 @@ from tw_x_client import XClient
 
 
 __version__ = "1.0.0"
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{1,15}$")
 
 
 def _clean_username(value: str) -> str:
-    return value.strip().lstrip("@")
+    username = value.strip()
+    if username.startswith("@"):
+        username = username[1:]
+    if not USERNAME_RE.fullmatch(username):
+        raise ValueError("X handles must be 1-15 letters, digits or underscores")
+    return username
 
 
 def cmd_run(args) -> int:
@@ -30,7 +37,11 @@ def cmd_run(args) -> int:
         print(e, file=sys.stderr)
         return 1
 
-    usernames = [u for u in (_clean_username(u) for u in args.user) if u]
+    try:
+        usernames = list(dict.fromkeys(_clean_username(u) for u in args.user))
+    except ValueError as error:
+        print(f"Invalid X username: {error}", file=sys.stderr)
+        return 1
     if not usernames:
         print("Give at least one account with --user.", file=sys.stderr)
         return 1
@@ -42,8 +53,12 @@ def cmd_run(args) -> int:
         exclude.append("replies")
 
     storage = Storage(args.data_dir)
-    x_client = XClient(x_token)
-    gemini = GeminiClient(gemini_key, model=args.model)
+    try:
+        x_client = XClient(x_token)
+        gemini = GeminiClient(gemini_key, model=args.model)
+    except ValueError as error:
+        print(f"Invalid client configuration: {error}", file=sys.stderr)
+        return 1
 
     names = ", ".join(f"@{u}" for u in usernames)
     mode = "one check" if args.once else f"every {args.interval} sec, Ctrl+C to stop"
