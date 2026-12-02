@@ -54,7 +54,9 @@ def normalize_analysis(data) -> dict:
         terms = []
     normalized_terms = []
     seen_terms = set()
-    for term in terms[:20]:
+    for term in terms:
+        if len(normalized_terms) >= 20:
+            break
         if term is None:
             continue
         cleaned = str(term).strip()[:80]
