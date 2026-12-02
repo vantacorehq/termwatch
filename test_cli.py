@@ -83,6 +83,12 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["candidate_terms"], ["moon"])
 
+    def test_analyze_rejects_invalid_model_without_traceback(self):
+        with mock.patch("termwatch.GeminiClient", side_effect=ValueError("bad model")):
+            code, _, err = run("analyze", "--text", "x", env={"GEMINI_API_KEY": "g"})
+        self.assertEqual(code, 1)
+        self.assertIn("Invalid client configuration", err)
+
     def test_analyze_failure_exit_code(self):
         with mock.patch("termwatch.GeminiClient", return_value=FakeGemini(ok=False)):
             code, _, _ = run("analyze", "--text", "x", env={"GEMINI_API_KEY": "g"})
