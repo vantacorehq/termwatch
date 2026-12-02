@@ -12,7 +12,7 @@ It does not trade, does not touch any wallet and does not post or reply. The out
 
 - Fetches only tweets newer than the last one it saw, so repeated checks stay cheap
 - Sends each new tweet to Gemini and stores four things: `mentions_ticker_or_meme`, `candidate_terms`, `tone`, `summary`
-- Writes every result to `sentiment_log.json` and `sentiment_log.csv`
+- Appends every result to an idempotent `sentiment_log.jsonl` event log and maintains a rebuildable `sentiment_log.csv` export
 - Remembers its place in `state.json`, so a restart does not analyze old tweets again
 - Watches one or several accounts
 - Waits until the X rate limit resets when it gets HTTP 429
@@ -60,7 +60,7 @@ Summarize what has been logged:
     python termwatch.py report
     python termwatch.py report --top 20 --format json
 
-Options of `run`: `--user` (repeat for several accounts), `--interval` (seconds, default `900`), `--max-tweets` (5 to 100, default `5`), `--once`, `--from-now` (the first check of an account skips its existing tweets), `--exclude-retweets`, `--exclude-replies`, `--data-dir` (default `data`), `--model` (default `gemini-flash-latest`).
+Options of `run`: `--user` (repeat for several accounts; handles are validated and deduplicated), `--interval` (minimum `60` seconds, default `900`), `--max-tweets` (5 to 100, default `5`), `--once`, `--from-now` (the first check of an account skips its existing tweets), `--exclude-retweets`, `--exclude-replies`, `--data-dir` (default `data`), `--model` (default `gemini-flash-latest`).
 
 Options of `report`: `--data-dir`, `--top` (default `10`), `--format` (`text` or `json`).
 
@@ -73,7 +73,9 @@ The picture shows a made-up account, made-up tweets and a demo log of 7 entries.
 ## Good to know
 
 - X API limits depend on your plan. The default interval of 15 minutes is conservative; lower it only if your plan allows more requests.
-- Data lives in the `data` folder: `sentiment_log.json`, `sentiment_log.csv` and `state.json`.
+- Data lives in the `data` folder: append-only `sentiment_log.jsonl`, rebuildable `sentiment_log.csv` and `state.json`. Existing `sentiment_log.json` array logs are still read for compatibility.
+- Each tweet ID is logged once. If the process stops between the JSONL write and CSV export, the next run repairs the CSV. An incomplete final JSONL line is discarded safely; malformed complete records are reported instead of silently erased.
+- If `state.json` is malformed, it is preserved as `state.json.corrupt` (or a numbered backup) before a fresh state is created.
 - Gemini output is descriptive and can be wrong. Do not treat flagged terms as buy or sell signals.
 - Tweet text is sent to the Gemini API, so use it only for public tweets you are allowed to analyze.
 - Network calls are mocked in the tests. The real X and Gemini APIs are not called by the test suite.
@@ -92,7 +94,7 @@ The picture shows a made-up account, made-up tweets and a demo log of 7 entries.
 | `tw_tracker.py` | One check and the main loop |
 | `tw_x_client.py` | X API v2: user lookup and timeline |
 | `tw_gemini_client.py` | Gemini analysis with retries |
-| `tw_storage.py` | JSON log, CSV log, state file |
+| `tw_storage.py` | Append-only JSONL event log, CSV export, atomic state file |
 | `tw_report.py` | Summary of the log |
 | `tw_config.py` | API keys from environment or `.env` |
 | `test_*.py`, `helpers_fakes.py` | Unit tests |
