@@ -9,7 +9,7 @@ import requests
 API_BASE = "https://api.x.com/2"
 DEFAULT_WAIT = 60       # seconds to wait after HTTP 429 if X gives no reset time
 MAX_WAIT = 900          # never wait longer than 15 minutes because of one 429
-USERNAME_RE = re.compile(r"[A-Za-z0-9_]{1,15}\\Z")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{1,15}$")
 
 
 class XApiError(Exception):
