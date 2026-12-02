@@ -85,7 +85,7 @@ The picture shows a made-up account, made-up tweets and a demo log of 7 entries.
 
     python -m unittest discover -s . -p "test_*.py"
 
-63 tests cover the X and Gemini clients (with retries and rate limits), logging, state, the tracker loop, the report and the command line. Tested with Python 3.12.
+The suite covers the X and Gemini clients (including retries and rate limits), logging, state persistence, the tracker loop, reporting and the command line. Network calls are mocked. the X and Gemini clients (with retries and rate limits), logging, state, the tracker loop, the report and the command line. Tested with Python 3.12.
 
 ## Project files
 
