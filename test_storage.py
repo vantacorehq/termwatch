@@ -79,7 +79,7 @@ class StorageTests(unittest.TestCase):
 
     def test_incomplete_jsonl_tail_is_repaired_before_append(self):
         valid = json.dumps(entry("1"), separators=(",", ":"))
-        self.storage.json_path.write_text(valid + "\\n" + '{"broken"', encoding="utf-8")
+        self.storage.json_path.write_text(valid + chr(10) + "{" + "broken", encoding="utf-8")
         self.assertEqual([item["tweet_id"] for item in self.storage.read_log()], ["1"])
         self.storage.append_entry(entry("2"))
         self.assertEqual([item["tweet_id"] for item in self.storage.read_log()], ["1", "2"])
