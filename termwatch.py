@@ -16,7 +16,7 @@ from tw_tracker import run_loop
 from tw_x_client import XClient
 
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{1,15}$")
 
 
