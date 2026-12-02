@@ -1,6 +1,7 @@
 """Append-only JSONL event log, recoverable CSV export and atomic state storage."""
 
 import csv
+import hashlib
 import json
 import os
 import tempfile
@@ -64,7 +65,7 @@ class Storage:
         self.csv_path = self.dir / "sentiment_log.csv"
         self._known_ids: set[str] | None = None
         self._csv_ids: set[str] | None = None
-        self._csv_signature: tuple[int, int] | None = None
+        self._csv_signature: bytes | None = None
 
     def load_state(self) -> dict:
         state = _read_json(self.state_path, {})
@@ -139,12 +140,13 @@ class Storage:
             deduplicated.append(entry)
         return deduplicated
 
-    def _current_csv_signature(self) -> tuple[int, int] | None:
+    def _current_csv_signature(self) -> bytes | None:
+        """Fingerprint file contents, not timestamps, so same-size edits are detected."""
         try:
-            stat = self.csv_path.stat()
+            contents = self.csv_path.read_bytes()
         except FileNotFoundError:
             return None
-        return stat.st_size, stat.st_mtime_ns
+        return hashlib.sha256(contents).digest()
 
     def _load_csv_ids(self) -> set[str]:
         if not self.csv_path.exists() or self.csv_path.stat().st_size == 0:
@@ -155,7 +157,11 @@ class Storage:
             return set()
         try:
             with open(self.csv_path, newline="", encoding="utf-8") as stream:
-                rows = list(csv.DictReader(stream))
+                reader = csv.DictReader(stream)
+                if reader.fieldnames != CSV_FIELDS:
+                    self.export_csv()
+                    return self._csv_ids or set()
+                rows = list(reader)
             ids = {str(row.get("tweet_id", "")) for row in rows if row.get("tweet_id")}
             if self._known_ids is not None and (ids != self._known_ids or len(rows) != len(ids)):
                 self.export_csv()
