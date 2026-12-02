@@ -2,9 +2,14 @@
 
 import json
 from collections import Counter
+from collections.abc import Mapping
 
 
 def build_summary(entries: list, top: int = 10) -> dict:
+    if not isinstance(top, int) or isinstance(top, bool) or top < 1:
+        raise ValueError("top must be a positive integer")
+    if not isinstance(entries, (list, tuple)) or any(not isinstance(entry, Mapping) for entry in entries):
+        raise TypeError("entries must be a list or tuple of mappings")
     ok_entries = [e for e in entries if e.get("analysis_ok", True)]
     flagged = [e for e in ok_entries if e.get("mentions_ticker_or_meme")]
 
