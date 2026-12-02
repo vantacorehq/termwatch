@@ -228,12 +228,20 @@ class Storage:
             self._csv_ids = self._load_csv_ids()
         if tweet_id not in self._csv_ids:
             write_header = not self.csv_path.exists() or self.csv_path.stat().st_size == 0
-            with open(self.csv_path, "a", newline="", encoding="utf-8") as stream:
-                writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
-                if write_header:
-                    writer.writeheader()
-                writer.writerow(entry)
-                stream.flush()
-                os.fsync(stream.fileno())
+            try:
+                with open(self.csv_path, "a", newline="", encoding="utf-8") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
+                    if write_header:
+                        writer.writeheader()
+                    writer.writerow(entry)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except BaseException:
+                # JSONL is already durable. Force the next append to reconcile
+                # the CSV from that canonical log, even if this write changed
+                # no bytes and therefore left the file fingerprint unchanged.
+                self._csv_ids = None
+                self._csv_signature = None
+                raise
             self._csv_ids.add(tweet_id)
             self._csv_signature = self._current_csv_signature()
