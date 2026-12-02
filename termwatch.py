@@ -30,6 +30,16 @@ def _minimum_interval(value: str) -> int:
     return interval
 
 
+def _positive_top(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("top must be an integer") from error
+    if count < 1:
+        raise argparse.ArgumentTypeError("top must be at least 1")
+    return count
+
+
 def _tweet_count(value: str) -> int:
     try:
         count = int(value)
@@ -145,7 +155,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("report", help="Summarize the log: flagged tweets, tones, most frequent terms")
     p.add_argument("--data-dir", default="data", help="Folder with the logs (default data)")
-    p.add_argument("--top", type=int, default=10, help="How many terms to list (default 10)")
+    p.add_argument("--top", type=_positive_top, default=10, help="How many terms to list (minimum 1; default 10)")
     p.add_argument("--format", choices=["text", "json"], default="text", help="text (default) or json")
     p.set_defaults(func=cmd_report)
 
