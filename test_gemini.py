@@ -113,7 +113,7 @@ class OutputBoundsTests(unittest.TestCase):
         self.assertLessEqual(len(data["summary"]), 500)
 
     def test_accepts_fenced_json_with_language_tag_variation(self):
-        raw = "```JSON\\n" + json.dumps(GOOD) + "\\n```"
+        raw = "```JSON\n" + json.dumps(GOOD) + "\n```"
         self.assertEqual(parse_analysis_text(raw)["tone"], "joking")
 
     def test_invalid_client_configuration_is_rejected(self):
