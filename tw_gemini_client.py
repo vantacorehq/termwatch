@@ -1,6 +1,8 @@
 """Asks Gemini for a short, descriptive analysis of one tweet."""
 
 import json
+import math
+import re
 import sys
 import time
 
@@ -40,38 +42,69 @@ def normalize_analysis(data) -> dict:
 
     flag = data.get("mentions_ticker_or_meme", False)
     if isinstance(flag, str):
-        flag = flag.strip().lower() == "true"
+        normalized_flag = flag.strip().lower()
+        flag = normalized_flag == "true" if normalized_flag in ("true", "false") else False
+    elif not isinstance(flag, bool):
+        flag = False
 
     terms = data.get("candidate_terms", [])
     if isinstance(terms, str):
         terms = [terms]
     if not isinstance(terms, list):
         terms = []
-    terms = [str(t).strip() for t in terms if t is not None and str(t).strip()]
+    normalized_terms = []
+    seen_terms = set()
+    for term in terms[:20]:
+        if term is None:
+            continue
+        cleaned = str(term).strip()[:80]
+        key = cleaned.casefold()
+        if cleaned and key not in seen_terms:
+            normalized_terms.append(cleaned)
+            seen_terms.add(key)
 
+    tone = str(data.get("tone", "")).strip().lower()[:40] or "unknown"
+    summary = str(data.get("summary", "")).strip()[:500] or "No summary."
     return {
-        "mentions_ticker_or_meme": bool(flag),
-        "candidate_terms": terms,
-        "tone": str(data.get("tone", "")).strip().lower() or "unknown",
-        "summary": str(data.get("summary", "")).strip() or "No summary.",
+        "mentions_ticker_or_meme": flag,
+        "candidate_terms": normalized_terms,
+        "tone": tone,
+        "summary": summary,
     }
 
 
 def parse_analysis_text(raw_text: str) -> dict:
     """Parses the model text as JSON. Markdown code fences around it are removed."""
-    cleaned = raw_text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines and lines[0].lstrip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
     return normalize_analysis(json.loads(cleaned))
 
 
 class GeminiClient:
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL, timeout: float = 20, retries: int = 2,
                  backoff: float = 2.0, session=None, sleep=time.sleep):
+        if not api_key or not api_key.strip():
+            raise ValueError("api_key must not be empty")
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
+            raise ValueError("model must be a simple Gemini model identifier")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be a finite positive number")
+        if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
+            raise ValueError("retries must be a non-negative integer")
+        if not math.isfinite(backoff) or backoff < 0:
+            raise ValueError("backoff must be finite and non-negative")
         self.url = URL_TEMPLATE.format(model=model)
-        self.headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+        self.headers = {"x-goog-api-key": api_key.strip(), "Content-Type": "application/json"}
         self.timeout = timeout
         self.retries = retries
         self.backoff = backoff
-        self.session = session or requests
+        self.session = session if session is not None else requests
         self.sleep = sleep
 
     def _request(self, payload: dict) -> dict:
@@ -107,4 +140,4 @@ class GeminiClient:
             return parse_analysis_text(raw_text), True
         except (requests.RequestException, KeyError, IndexError, TypeError, ValueError) as e:
             print(f"Gemini analysis failed, logging a neutral placeholder: {type(e).__name__}: {e}", file=sys.stderr)
-            return dict(FALLBACK), False
+            return {**FALLBACK, "candidate_terms": []}, False
