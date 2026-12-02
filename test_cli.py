@@ -55,8 +55,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Watching @someone (one check)", out)
         self.assertIn("does not trade or post", out)
-        log = json.loads((Path(self.data) / "sentiment_log.json").read_text(encoding="utf-8"))
-        self.assertEqual(log[0]["username"], "someone")
+        log_lines = (Path(self.data) / "sentiment_log.jsonl").read_text(encoding="utf-8").splitlines()
+        log = json.loads(log_lines[0])
+        self.assertEqual(log["username"], "someone")
 
         code, out, _ = run("report", "--data-dir", self.data)
         self.assertEqual(code, 0)
