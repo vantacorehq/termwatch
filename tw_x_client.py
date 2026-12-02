@@ -1,5 +1,7 @@
 """Small read-only client for the X API v2 (user lookup and user timeline)."""
 
+import math
+import re
 import time
 
 import requests
@@ -7,6 +9,7 @@ import requests
 API_BASE = "https://api.x.com/2"
 DEFAULT_WAIT = 60       # seconds to wait after HTTP 429 if X gives no reset time
 MAX_WAIT = 900          # never wait longer than 15 minutes because of one 429
+USERNAME_RE = re.compile(r"[A-Za-z0-9_]{1,15}\\Z")
 
 
 class XApiError(Exception):
@@ -29,9 +32,13 @@ def retry_after_seconds(headers, now: float) -> float:
 
 class XClient:
     def __init__(self, bearer_token: str, timeout: float = 10, session=None, now=time.time):
-        self.headers = {"Authorization": f"Bearer {bearer_token}"}
+        if not bearer_token or not bearer_token.strip():
+            raise ValueError("bearer_token must not be empty")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be a finite positive number")
+        self.headers = {"Authorization": f"Bearer {bearer_token.strip()}"}
         self.timeout = timeout
-        self.session = session or requests
+        self.session = session if session is not None else requests
         self.now = now
 
     def _get(self, path: str, params: dict | None = None) -> dict:
@@ -45,6 +52,11 @@ class XClient:
         return response.json()
 
     def get_user_id(self, username: str) -> str:
+        username = username.strip()
+        if username.startswith("@"):
+            username = username[1:]
+        if not USERNAME_RE.fullmatch(username):
+            raise ValueError("X username must contain 1-15 letters, digits or underscores")
         data = self._get(f"/users/by/username/{username}")
         if "data" not in data:
             raise XApiError(f"X user not found: @{username}")
@@ -52,9 +64,19 @@ class XClient:
 
     def get_recent_tweets(self, user_id: str, max_results: int = 5, since_id: str | None = None,
                           exclude: list | None = None) -> list:
+        if not isinstance(max_results, int) or isinstance(max_results, bool):
+            raise ValueError("max_results must be an integer")
         params = {"max_results": max(5, min(max_results, 100)), "tweet.fields": "created_at"}
         if since_id:
-            params["since_id"] = since_id
+            if not str(since_id).isdigit():
+                raise ValueError("since_id must be a numeric tweet ID")
+            params["since_id"] = str(since_id)
         if exclude:
-            params["exclude"] = ",".join(exclude)
+            allowed = {"retweets", "replies"}
+            invalid = set(exclude) - allowed
+            if invalid:
+                raise ValueError(f"unsupported exclude value(s): {', '.join(sorted(invalid))}")
+            params["exclude"] = ",".join(sorted(set(exclude)))
+        if not str(user_id).isdigit():
+            raise ValueError("user_id must be a numeric X user ID")
         return self._get(f"/users/{user_id}/tweets", params).get("data", [])
