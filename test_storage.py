@@ -57,6 +57,19 @@ class StorageTests(unittest.TestCase):
         self.storage.json_path.write_text("oops", encoding="utf-8")
         self.assertEqual(self.storage.read_log(), [])
 
+    def test_append_repairs_stale_csv_from_canonical_json(self):
+        self.storage.append_entry(entry("1"))
+        self.storage.csv_path.write_text("partial,csv\\n", encoding="utf-8")
+        self.storage.append_entry(entry("2"))
+        rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual([row["tweet_id"] for row in rows], ["1", "2"])
+
+    def test_atomic_writes_leave_no_temporary_files(self):
+        self.storage.append_entry(entry("1"))
+        self.storage.save_state(self.storage.load_state())
+        self.assertEqual(list(self.storage.dir.glob("*.tmp")), [])
+        self.assertEqual(list(self.storage.dir.glob(".*.tmp")), [])
+
 
 if __name__ == "__main__":
     unittest.main()
