@@ -64,6 +64,7 @@ class Storage:
         self.csv_path = self.dir / "sentiment_log.csv"
         self._known_ids: set[str] | None = None
         self._csv_ids: set[str] | None = None
+        self._csv_signature: tuple[int, int] | None = None
 
     def load_state(self) -> dict:
         state = _read_json(self.state_path, {})
@@ -138,11 +139,19 @@ class Storage:
             deduplicated.append(entry)
         return deduplicated
 
+    def _current_csv_signature(self) -> tuple[int, int] | None:
+        try:
+            stat = self.csv_path.stat()
+        except FileNotFoundError:
+            return None
+        return stat.st_size, stat.st_mtime_ns
+
     def _load_csv_ids(self) -> set[str]:
         if not self.csv_path.exists() or self.csv_path.stat().st_size == 0:
             if self.read_log():
                 self.export_csv()
                 return self._csv_ids or set()
+            self._csv_signature = self._current_csv_signature()
             return set()
         try:
             with open(self.csv_path, newline="", encoding="utf-8") as stream:
@@ -151,6 +160,7 @@ class Storage:
             if self._known_ids is not None and (ids != self._known_ids or len(rows) != len(ids)):
                 self.export_csv()
                 return self._csv_ids or set()
+            self._csv_signature = self._current_csv_signature()
             return ids
         except (OSError, UnicodeDecodeError, csv.Error):
             self.export_csv()
@@ -172,6 +182,7 @@ class Storage:
 
         _atomic_write(self.csv_path, write)
         self._csv_ids = {str(item["tweet_id"]) for item in entries if item.get("tweet_id")}
+        self._csv_signature = self._current_csv_signature()
 
     def append_entry(self, entry: dict) -> None:
         """Idempotently append one event; JSONL is the source of truth.
@@ -207,7 +218,7 @@ class Storage:
                 os.fsync(stream.fileno())
             self._known_ids.add(tweet_id)
 
-        if self._csv_ids is None:
+        if self._csv_ids is None or self._csv_signature != self._current_csv_signature():
             self._csv_ids = self._load_csv_ids()
         if tweet_id not in self._csv_ids:
             write_header = not self.csv_path.exists() or self.csv_path.stat().st_size == 0
@@ -219,3 +230,4 @@ class Storage:
                 stream.flush()
                 os.fsync(stream.fileno())
             self._csv_ids.add(tweet_id)
+            self._csv_signature = self._current_csv_signature()
