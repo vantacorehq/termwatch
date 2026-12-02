@@ -140,14 +140,21 @@ class Storage:
 
     def _load_csv_ids(self) -> set[str]:
         if not self.csv_path.exists() or self.csv_path.stat().st_size == 0:
+            if self.read_log():
+                self.export_csv()
+                return self._csv_ids or set()
             return set()
         try:
             with open(self.csv_path, newline="", encoding="utf-8") as stream:
-                return {
+                ids = {
                     str(row.get("tweet_id", ""))
                     for row in csv.DictReader(stream)
                     if row.get("tweet_id")
                 }
+            if self._known_ids is not None and not ids.issubset(self._known_ids):
+                self.export_csv()
+                return self._csv_ids or set()
+            return ids
         except (OSError, UnicodeDecodeError, csv.Error):
             self.export_csv()
             with open(self.csv_path, newline="", encoding="utf-8") as stream:
@@ -190,7 +197,7 @@ class Storage:
 
         if tweet_id not in self._known_ids:
             encoded = json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
-            with open(self.json_path, "ab") as stream:
+            with open(self.json_path, "a+b") as stream:
                 if stream.tell() > 0:
                     stream.seek(0, os.SEEK_END)
                     stream.seek(stream.tell() - 1)
