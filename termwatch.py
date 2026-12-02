@@ -100,7 +100,12 @@ def cmd_analyze(args) -> int:
     except ConfigError as e:
         print(e, file=sys.stderr)
         return 1
-    analysis, ok = GeminiClient(gemini_key, model=args.model).analyze(args.text)
+    try:
+        client = GeminiClient(gemini_key, model=args.model)
+    except ValueError as error:
+        print(f"Invalid client configuration: {error}", file=sys.stderr)
+        return 1
+    analysis, ok = client.analyze(args.text)
     print(json.dumps(analysis, indent=2, ensure_ascii=False))
     return 0 if ok else 1
 
