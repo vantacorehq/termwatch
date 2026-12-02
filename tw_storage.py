@@ -1,4 +1,4 @@
-"""Files written by the tracker: JSON log, CSV log and a small state file."""
+"""Append-only JSONL event log, recoverable CSV export and atomic state storage."""
 
 import csv
 import json
@@ -10,17 +10,16 @@ CSV_FIELDS = [
     "tweet_id", "username", "created_at", "text", "mentions_ticker_or_meme",
     "candidate_terms", "tone", "summary", "analysis_ok", "logged_at",
 ]
-SEEN_LIMIT = 1000  # how many analyzed tweet IDs to remember
+SEEN_LIMIT = 1000
 
 
-def _atomic_write(path: Path, writer) -> None:
-    """Write beside the destination, flush it, then atomically replace the file."""
+def _atomic_write(path: Path, write_callback) -> None:
     fd, temporary_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
     )
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
-            writer(stream)
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as stream:
+            write_callback(stream)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary_name, path)
@@ -33,30 +32,25 @@ def _atomic_write(path: Path, writer) -> None:
 
 
 def _write_json_atomic(path: Path, data) -> None:
-    """Replace JSON atomically; a failed write leaves the previous file intact."""
-    _atomic_write(
-        path,
-        lambda stream: json.dump(data, stream, indent=2, ensure_ascii=False),
-    )
-
-
-def _write_csv_atomic(path: Path, entries: list[dict]) -> None:
-    """Rebuild the CSV snapshot from the canonical JSON log atomically."""
-    def write(stream):
-        writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(entries)
-
-    _atomic_write(path, write)
+    """Write state through a unique same-directory temporary file."""
+    _atomic_write(path, lambda stream: json.dump(data, stream, indent=2, ensure_ascii=False))
 
 
 def _read_json(path: Path, default):
     if not path.exists():
         return default
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+        with open(path, "r", encoding="utf-8") as stream:
+            return json.load(stream)
     except (json.JSONDecodeError, OSError):
+        # Preserve damaged state for manual recovery instead of silently
+        # overwriting the only copy on the next save.
+        backup = path.with_name(path.name + ".corrupt")
+        suffix = 1
+        while backup.exists():
+            backup = path.with_name(f"{path.name}.corrupt.{suffix}")
+            suffix += 1
+        os.replace(path, backup)
         return default
 
 
@@ -65,35 +59,159 @@ class Storage:
         self.dir = Path(data_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.state_path = self.dir / "state.json"
-        self.json_path = self.dir / "sentiment_log.json"
+        self.json_path = self.dir / "sentiment_log.jsonl"
+        self.legacy_json_path = self.dir / "sentiment_log.json"
         self.csv_path = self.dir / "sentiment_log.csv"
+        self._known_ids: set[str] | None = None
+        self._csv_ids: set[str] | None = None
 
     def load_state(self) -> dict:
         state = _read_json(self.state_path, {})
         if not isinstance(state, dict):
             state = {}
-        state.setdefault("user_ids", {})
-        state.setdefault("since_id", {})
-        state.setdefault("seen", [])
-        state.setdefault("baselined", [])
+        if not isinstance(state.get("user_ids"), dict):
+            state["user_ids"] = {}
+        if not isinstance(state.get("since_id"), dict):
+            state["since_id"] = {}
+        if not isinstance(state.get("seen"), list):
+            state["seen"] = []
+        if not isinstance(state.get("baselined"), list):
+            state["baselined"] = []
         return state
 
     def save_state(self, state: dict) -> None:
-        state = dict(state)
-        state["seen"] = list(state.get("seen", []))[-SEEN_LIMIT:]
-        _write_json_atomic(self.state_path, state)
+        if not isinstance(state, dict):
+            raise ValueError("state must be a dictionary")
+        normalized = dict(state)
+        seen = normalized.get("seen", [])
+        normalized["seen"] = list(seen)[-SEEN_LIMIT:] if isinstance(seen, list) else []
+        _write_json_atomic(self.state_path, normalized)
+
+    def _read_jsonl(self) -> list[dict]:
+        if not self.json_path.exists():
+            return []
+        raw = self.json_path.read_bytes()
+        lines = raw.splitlines(keepends=True)
+        entries = []
+        valid_bytes = 0
+
+        for index, line in enumerate(lines):
+            if not line.strip():
+                valid_bytes += len(line)
+                continue
+            try:
+                value = json.loads(line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                is_incomplete_tail = index == len(lines) - 1 and not line.endswith((b"\n", b"\r"))
+                if is_incomplete_tail:
+                    with open(self.json_path, "r+b") as stream:
+                        stream.truncate(valid_bytes)
+                    break
+                raise ValueError(f"Corrupt JSONL event at line {index + 1}: {error}") from error
+            if not isinstance(value, dict):
+                raise ValueError(f"JSONL event at line {index + 1} is not an object")
+            entries.append(value)
+            valid_bytes += len(line)
+        return entries
 
     def read_log(self) -> list:
-        log = _read_json(self.json_path, [])
-        return log if isinstance(log, list) else []
+        """Read legacy JSON-array data plus the append-only JSONL journal."""
+        entries = []
+        if self.legacy_json_path.exists():
+            try:
+                legacy = json.loads(self.legacy_json_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as error:
+                raise ValueError(f"Cannot read legacy sentiment log: {error}") from error
+            if not isinstance(legacy, list) or any(not isinstance(item, dict) for item in legacy):
+                raise ValueError("Legacy sentiment log must contain a list of objects")
+            entries.extend(legacy)
+        entries.extend(self._read_jsonl())
+
+        deduplicated = []
+        seen = set()
+        for entry in entries:
+            tweet_id = str(entry.get("tweet_id", ""))
+            if tweet_id and tweet_id in seen:
+                continue
+            if tweet_id:
+                seen.add(tweet_id)
+            deduplicated.append(entry)
+        return deduplicated
+
+    def _load_csv_ids(self) -> set[str]:
+        if not self.csv_path.exists() or self.csv_path.stat().st_size == 0:
+            return set()
+        try:
+            with open(self.csv_path, newline="", encoding="utf-8") as stream:
+                return {
+                    str(row.get("tweet_id", ""))
+                    for row in csv.DictReader(stream)
+                    if row.get("tweet_id")
+                }
+        except (OSError, UnicodeDecodeError, csv.Error):
+            self.export_csv()
+            with open(self.csv_path, newline="", encoding="utf-8") as stream:
+                return {
+                    str(row.get("tweet_id", ""))
+                    for row in csv.DictReader(stream)
+                    if row.get("tweet_id")
+                }
+
+    def export_csv(self) -> None:
+        """Rebuild the human-friendly CSV from the authoritative event log."""
+        entries = self.read_log()
+
+        def write(stream):
+            writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(entries)
+
+        _atomic_write(self.csv_path, write)
+        self._csv_ids = {str(item["tweet_id"]) for item in entries if item.get("tweet_id")}
 
     def append_entry(self, entry: dict) -> None:
-        """Append to the canonical JSON log and refresh its CSV projection.
+        """Idempotently append one event; JSONL is the source of truth.
 
-        CSV is rebuilt from JSON rather than appended independently, so a
-        retry after an interrupted write repairs a stale or partial CSV file.
+        If a process stops between writing JSONL and CSV, the next append
+        repairs the missing CSV row without duplicating the event.
         """
-        log = self.read_log()
-        log.append(entry)
-        _write_json_atomic(self.json_path, log)
-        _write_csv_atomic(self.csv_path, log)
+        if not isinstance(entry, dict):
+            raise ValueError("entry must be a dictionary")
+        tweet_id = str(entry.get("tweet_id", "")).strip()
+        if not tweet_id:
+            raise ValueError("entry must include a non-empty tweet_id")
+
+        if self._known_ids is None:
+            self._known_ids = {
+                str(item["tweet_id"])
+                for item in self.read_log()
+                if item.get("tweet_id")
+            }
+
+        if tweet_id not in self._known_ids:
+            encoded = json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
+            with open(self.json_path, "ab") as stream:
+                if stream.tell() > 0:
+                    stream.seek(0, os.SEEK_END)
+                    stream.seek(stream.tell() - 1)
+                    if stream.read(1) != b"\n":
+                        stream.seek(0, os.SEEK_END)
+                        stream.write(b"\n")
+                stream.seek(0, os.SEEK_END)
+                stream.write(encoded.encode("utf-8") + b"\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            self._known_ids.add(tweet_id)
+
+        if self._csv_ids is None:
+            self._csv_ids = self._load_csv_ids()
+        if tweet_id not in self._csv_ids:
+            write_header = not self.csv_path.exists() or self.csv_path.stat().st_size == 0
+            with open(self.csv_path, "a", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
+                if write_header:
+                    writer.writeheader()
+                writer.writerow(entry)
+                stream.flush()
+                os.fsync(stream.fileno())
+            self._csv_ids.add(tweet_id)
