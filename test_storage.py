@@ -42,16 +42,47 @@ class StorageTests(unittest.TestCase):
     def test_corrupt_state_is_ignored(self):
         self.storage.state_path.write_text("{not json", encoding="utf-8")
         self.assertEqual(self.storage.load_state()["seen"], [])
+        self.assertTrue(self.storage.state_path.with_name("state.json.corrupt").exists())
 
     def test_append_entry_writes_json_and_csv(self):
         self.storage.append_entry(entry("1"))
         self.storage.append_entry(entry("2"))
-        log = json.loads(self.storage.json_path.read_text(encoding="utf-8"))
+        log = self.storage.read_log()
         self.assertEqual([e["tweet_id"] for e in log], ["1", "2"])
+        self.assertEqual(len(self.storage.json_path.read_text(encoding="utf-8").splitlines()), 2)
         rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
         self.assertEqual(len(rows), 2)
         self.assertEqual(list(rows[0].keys()), CSV_FIELDS)
         self.assertEqual(rows[0]["text"], "hello, world")
+
+    def test_duplicate_tweet_id_is_idempotent_and_repairs_csv(self):
+        self.storage.append_entry(entry("1"))
+        self.storage.append_entry(entry("1"))
+        self.storage.csv_path.unlink()
+
+        restarted = Storage(str(self.storage.dir))
+        restarted.append_entry(entry("1"))
+
+        self.assertEqual([item["tweet_id"] for item in restarted.read_log()], ["1"])
+        rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual([row["tweet_id"] for row in rows], ["1"])
+
+    def test_legacy_json_array_is_read_and_migrated_on_append(self):
+        self.storage.legacy_json_path.write_text(json.dumps([entry("old")]), encoding="utf-8")
+        self.storage.append_entry(entry("new"))
+        self.assertEqual(
+            [item["tweet_id"] for item in self.storage.read_log()],
+            ["old", "new"],
+        )
+        rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual([row["tweet_id"] for row in rows], ["old", "new"])
+
+    def test_incomplete_jsonl_tail_is_repaired_before_append(self):
+        valid = json.dumps(entry("1"), separators=(",", ":"))
+        self.storage.json_path.write_text(valid + "\\n" + '{"broken"', encoding="utf-8")
+        self.assertEqual([item["tweet_id"] for item in self.storage.read_log()], ["1"])
+        self.storage.append_entry(entry("2"))
+        self.assertEqual([item["tweet_id"] for item in self.storage.read_log()], ["1", "2"])
 
     def test_read_log_survives_corrupt_file(self):
         self.storage.json_path.write_text("oops", encoding="utf-8")
