@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+import tempfile
 from pathlib import Path
 
 CSV_FIELDS = [
@@ -12,12 +13,41 @@ CSV_FIELDS = [
 SEEN_LIMIT = 1000  # how many analyzed tweet IDs to remember
 
 
+def _atomic_write(path: Path, writer) -> None:
+    """Write beside the destination, flush it, then atomically replace the file."""
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+            writer(stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, path)
+    except BaseException:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def _write_json_atomic(path: Path, data) -> None:
-    """Writes to a temporary file first, so a crash cannot leave a half-written file."""
-    temp = path.with_name(path.name + ".tmp")
-    with open(temp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-    os.replace(temp, path)
+    """Replace JSON atomically; a failed write leaves the previous file intact."""
+    _atomic_write(
+        path,
+        lambda stream: json.dump(data, stream, indent=2, ensure_ascii=False),
+    )
+
+
+def _write_csv_atomic(path: Path, entries: list[dict]) -> None:
+    """Rebuild the CSV snapshot from the canonical JSON log atomically."""
+    def write(stream):
+        writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(entries)
+
+    _atomic_write(path, write)
 
 
 def _read_json(path: Path, default):
@@ -58,13 +88,12 @@ class Storage:
         return log if isinstance(log, list) else []
 
     def append_entry(self, entry: dict) -> None:
+        """Append to the canonical JSON log and refresh its CSV projection.
+
+        CSV is rebuilt from JSON rather than appended independently, so a
+        retry after an interrupted write repairs a stale or partial CSV file.
+        """
         log = self.read_log()
         log.append(entry)
         _write_json_atomic(self.json_path, log)
-
-        write_header = not self.csv_path.exists()
-        with open(self.csv_path, "a", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
-            if write_header:
-                writer.writeheader()
-            writer.writerow(entry)
+        _write_csv_atomic(self.csv_path, log)
