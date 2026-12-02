@@ -38,6 +38,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("X_BEARER_TOKEN is not set", err)
 
+    def test_run_rejects_invalid_x_handle_before_api_calls(self):
+        code, _, err = run("run", "--user", "../not-a-handle", "--once", env=KEYS)
+        self.assertEqual(code, 1)
+        self.assertIn("Invalid X username", err)
+
     def test_run_needs_gemini_key(self):
         code, _, err = run("run", "--user", "someone", "--once", env={"X_BEARER_TOKEN": "x"})
         self.assertEqual(code, 1)
