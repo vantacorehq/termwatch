@@ -20,6 +20,26 @@ __version__ = "1.0.0"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{1,15}$")
 
 
+def _minimum_interval(value: str) -> int:
+    try:
+        interval = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("interval must be an integer") from error
+    if interval < 60:
+        raise argparse.ArgumentTypeError("interval must be at least 60 seconds")
+    return interval
+
+
+def _tweet_count(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("max-tweets must be an integer") from error
+    if not 5 <= count <= 100:
+        raise argparse.ArgumentTypeError("max-tweets must be between 5 and 100")
+    return count
+
+
 def _clean_username(value: str) -> str:
     username = value.strip()
     if username.startswith("@"):
@@ -103,8 +123,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("run", help="Watch one or more accounts and log the analysis")
     p.add_argument("--user", action="append", required=True, help="X handle to watch, with or without @ (repeat for several)")
-    p.add_argument("--interval", type=int, default=900, help="Seconds between checks (default 900)")
-    p.add_argument("--max-tweets", type=int, default=5, help="Tweets to request per check, 5 to 100 (default 5)")
+    p.add_argument("--interval", type=_minimum_interval, default=900, help="Seconds between checks (minimum 60; default 900)")
+    p.add_argument("--max-tweets", type=_tweet_count, default=5, help="Tweets to request per check (5 to 100; default 5)")
     p.add_argument("--once", action="store_true", help="Run a single check and exit")
     p.add_argument("--from-now", action="store_true", help="On the first check of an account, skip its existing tweets")
     p.add_argument("--exclude-retweets", action="store_true", help="Ignore retweets")
