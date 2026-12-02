@@ -141,12 +141,15 @@ class Storage:
         return deduplicated
 
     def _current_csv_signature(self) -> bytes | None:
-        """Fingerprint file contents, not timestamps, so same-size edits are detected."""
+        """Stream a content fingerprint so large exports do not need to fit in RAM."""
+        digest = hashlib.sha256()
         try:
-            contents = self.csv_path.read_bytes()
+            with self.csv_path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
         except FileNotFoundError:
             return None
-        return hashlib.sha256(contents).digest()
+        return digest.digest()
 
     def _load_csv_ids(self) -> set[str]:
         if not self.csv_path.exists() or self.csv_path.stat().st_size == 0:
