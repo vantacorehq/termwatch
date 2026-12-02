@@ -146,12 +146,9 @@ class Storage:
             return set()
         try:
             with open(self.csv_path, newline="", encoding="utf-8") as stream:
-                ids = {
-                    str(row.get("tweet_id", ""))
-                    for row in csv.DictReader(stream)
-                    if row.get("tweet_id")
-                }
-            if self._known_ids is not None and not ids.issubset(self._known_ids):
+                rows = list(csv.DictReader(stream))
+            ids = {str(row.get("tweet_id", "")) for row in rows if row.get("tweet_id")}
+            if self._known_ids is not None and (ids != self._known_ids or len(rows) != len(ids)):
                 self.export_csv()
                 return self._csv_ids or set()
             return ids
