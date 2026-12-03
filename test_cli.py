@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from termwatch import main
+from tw_storage import Storage
 from helpers_fakes import FakeGemini, FakeX
 
 
@@ -65,6 +66,28 @@ class CliTests(unittest.TestCase):
 
         code, out, _ = run("report", "--data-dir", self.data, "--format", "json")
         self.assertEqual(json.loads(out)["flagged"], 1)
+
+    def test_duplicate_tweet_ids_are_analyzed_once(self):
+        timeline = [
+            {"id": "1", "text": "first copy"},
+            {"id": "1", "text": "duplicate copy"},
+            {"id": "2", "text": "second tweet"},
+        ]
+        x = FakeX(timeline)
+        gemini = FakeGemini()
+        with mock.patch("termwatch.XClient", return_value=x), mock.patch("termwatch.GeminiClient", return_value=gemini):
+            code, _, _ = run("run", "--user", "someone", "--once", "--data-dir", self.data, env=KEYS)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(gemini.texts), 2)
+
+    def test_durable_jsonl_event_is_not_reanalyzed_after_state_crash(self):
+        Storage(self.data).append_entry({"tweet_id": "1"})
+        x = FakeX([{"id": "1", "text": "already logged"}])
+        gemini = FakeGemini()
+        with mock.patch("termwatch.XClient", return_value=x), mock.patch("termwatch.GeminiClient", return_value=gemini):
+            code, _, _ = run("run", "--user", "someone", "--once", "--data-dir", self.data, env=KEYS)
+        self.assertEqual(code, 0)
+        self.assertEqual(gemini.texts, [])
 
     def test_run_passes_exclude_flags(self):
         x = FakeX([])
