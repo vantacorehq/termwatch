@@ -25,8 +25,13 @@ def check_user(username, x_client, gemini, storage, state, max_tweets=5, exclude
     since_id = state["since_id"].get(username)
     tweets = x_client.get_recent_tweets(user_id, max_tweets, since_id=since_id, exclude=exclude)
     tweets = sorted(tweets, key=lambda t: int(t["id"]))  # oldest first
-    seen = state["seen"]
-    new_tweets = [t for t in tweets if t["id"] not in seen]
+    seen_ids = {str(tweet_id) for tweet_id in state["seen"]}
+    new_tweets = []
+    for tweet in tweets:
+        tweet_id = str(tweet["id"])
+        if tweet_id not in seen_ids and not storage.has_tweet(tweet_id):
+            new_tweets.append(tweet)
+            seen_ids.add(tweet_id)
 
     log(f"[{datetime.now().strftime('%H:%M:%S')}] @{username}: {len(tweets)} tweets fetched, {len(new_tweets)} new.")
 
