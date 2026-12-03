@@ -14,6 +14,16 @@ CSV_FIELDS = [
 SEEN_LIMIT = 1000
 
 
+def _fsync_directory(path: Path) -> None:
+    if os.name != "posix":
+        return
+    directory_fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def _atomic_write(path: Path, write_callback) -> None:
     fd, temporary_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
@@ -24,6 +34,7 @@ def _atomic_write(path: Path, write_callback) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary_name, path)
+        _fsync_directory(path.parent)
     except BaseException:
         try:
             os.unlink(temporary_name)
@@ -224,6 +235,7 @@ class Storage:
 
         if tweet_id not in self._known_ids:
             encoded = json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
+            log_was_missing = not self.json_path.exists()
             with open(self.json_path, "a+b") as stream:
                 if stream.tell() > 0:
                     stream.seek(0, os.SEEK_END)
@@ -235,6 +247,8 @@ class Storage:
                 stream.write(encoded.encode("utf-8") + b"\n")
                 stream.flush()
                 os.fsync(stream.fileno())
+            if log_was_missing:
+                _fsync_directory(self.dir)
             self._known_ids.add(tweet_id)
 
         if self._csv_ids is None or self._csv_signature != self._current_csv_signature():
