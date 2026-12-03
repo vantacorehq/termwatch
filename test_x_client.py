@@ -32,6 +32,11 @@ class XClientValidationTests(unittest.TestCase):
             XClient("")
         with self.assertRaises(ValueError):
             XClient("token", timeout=0)
+        for timeout in (True, "10"):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                XClient("token", timeout=timeout)
+        with self.assertRaises(ValueError):
+            XClient(None)
 
     def test_uses_an_injected_falsey_session(self):
         session = FalseySession()
@@ -60,6 +65,11 @@ class XClientValidationTests(unittest.TestCase):
             client.get_recent_tweets("123", since_id="1/2")
         with self.assertRaises(ValueError):
             client.get_recent_tweets("123", exclude=["all"])
+
+    def test_rate_limit_clock_must_be_finite(self):
+        for now in (True, float("nan"), float("inf")):
+            with self.subTest(now=now), self.assertRaises(ValueError):
+                retry_after_seconds({}, now)
 
     def test_rate_limit_wait_is_bounded(self):
         self.assertEqual(retry_after_seconds({"x-rate-limit-reset": "1000"}, now=0), 900)
