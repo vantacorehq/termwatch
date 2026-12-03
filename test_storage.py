@@ -57,6 +57,12 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(list(rows[0].keys()), CSV_FIELDS)
         self.assertEqual(rows[0]["text"], "hello, world")
 
+    def test_has_tweet_uses_the_canonical_log(self):
+        self.assertFalse(self.storage.has_tweet("1"))
+        self.storage.append_entry(entry("1"))
+        self.assertTrue(self.storage.has_tweet("1"))
+        self.assertFalse(self.storage.has_tweet("2"))
+
     def test_duplicate_tweet_id_is_idempotent_and_repairs_csv(self):
         self.storage.append_entry(entry("1"))
         self.storage.append_entry(entry("1"))
