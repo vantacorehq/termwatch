@@ -24,6 +24,8 @@ class RateLimited(XApiError):
 
 def retry_after_seconds(headers, now: float) -> float:
     """Seconds until the rate limit window resets (x-rate-limit-reset is a Unix time)."""
+    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+        raise ValueError("now must be a finite timestamp")
     reset = headers.get("x-rate-limit-reset", "")
     if str(reset).isdigit():
         return min(max(int(reset) - now, 0) + 1, MAX_WAIT)
@@ -32,9 +34,9 @@ def retry_after_seconds(headers, now: float) -> float:
 
 class XClient:
     def __init__(self, bearer_token: str, timeout: float = 10, session=None, now=time.time):
-        if not bearer_token or not bearer_token.strip():
+        if not isinstance(bearer_token, str) or not bearer_token.strip():
             raise ValueError("bearer_token must not be empty")
-        if not math.isfinite(timeout) or timeout <= 0:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be a finite positive number")
         self.headers = {"Authorization": f"Bearer {bearer_token.strip()}"}
         self.timeout = timeout
@@ -52,6 +54,8 @@ class XClient:
         return response.json()
 
     def get_user_id(self, username: str) -> str:
+        if not isinstance(username, str):
+            raise ValueError("X username must be text")
         username = username.strip()
         if username.startswith("@"):
             username = username[1:]
