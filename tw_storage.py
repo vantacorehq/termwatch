@@ -193,6 +193,16 @@ class Storage:
         self._csv_ids = {str(item["tweet_id"]) for item in entries if item.get("tweet_id")}
         self._csv_signature = self._current_csv_signature()
 
+    def has_tweet(self, tweet_id: str) -> bool:
+        """Check the canonical log so a crash before state.json is saved cannot trigger re-analysis."""
+        if self._known_ids is None:
+            self._known_ids = {
+                str(item["tweet_id"])
+                for item in self.read_log()
+                if item.get("tweet_id")
+            }
+        return str(tweet_id) in self._known_ids
+
     def append_entry(self, entry: dict) -> None:
         """Idempotently append one event; JSONL is the source of truth.
 
