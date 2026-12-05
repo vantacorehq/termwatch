@@ -14,6 +14,19 @@ CSV_FIELDS = [
 SEEN_LIMIT = 1000
 
 
+class _DuplicateJSONKey(ValueError):
+    """Raised when a JSON object repeats a key and would otherwise be ambiguous."""
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateJSONKey(f"duplicate JSON object key: {key!r}")
+        result[key] = value
+    return result
+
+
 def _fsync_directory(path: Path) -> None:
     if os.name != "posix":
         return
@@ -53,8 +66,8 @@ def _read_json(path: Path, default):
         return default
     try:
         with open(path, "r", encoding="utf-8") as stream:
-            return json.load(stream)
-    except (json.JSONDecodeError, OSError):
+            return json.load(stream, object_pairs_hook=_unique_json_object)
+    except (ValueError, OSError):
         # Preserve damaged state for manual recovery instead of silently
         # overwriting the only copy on the next save.
         backup = path.with_name(path.name + ".corrupt")
@@ -113,8 +126,12 @@ class Storage:
                 valid_bytes += len(line)
                 continue
             try:
-                value = json.loads(line.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                value = json.loads(line.decode("utf-8"), object_pairs_hook=_unique_json_object)
+            except (UnicodeDecodeError, ValueError) as error:
+                if isinstance(error, _DuplicateJSONKey):
+                    raise ValueError(
+                        f"Corrupt JSONL event at line {index + 1}: {error}"
+                    ) from error
                 is_incomplete_tail = index == len(lines) - 1 and not line.endswith((b"\n", b"\r"))
                 if is_incomplete_tail:
                     with open(self.json_path, "r+b") as stream:
@@ -132,8 +149,11 @@ class Storage:
         entries = []
         if self.legacy_json_path.exists():
             try:
-                legacy = json.loads(self.legacy_json_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as error:
+                legacy = json.loads(
+                    self.legacy_json_path.read_text(encoding="utf-8"),
+                    object_pairs_hook=_unique_json_object,
+                )
+            except (OSError, ValueError) as error:
                 raise ValueError(f"Cannot read legacy sentiment log: {error}") from error
             if not isinstance(legacy, list) or any(not isinstance(item, dict) for item in legacy):
                 raise ValueError("Legacy sentiment log must contain a list of objects")

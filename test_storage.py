@@ -46,6 +46,25 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(self.storage.load_state()["seen"], [])
         self.assertTrue(self.storage.state_path.with_name("state.json.corrupt").exists())
 
+    def test_jsonl_rejects_duplicate_object_keys_without_truncating_record(self):
+        raw = b'{"tweet_id":"first","tweet_id":"second"}'
+        self.storage.json_path.write_bytes(raw)
+
+        with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+            self.storage.read_log()
+
+        self.assertEqual(self.storage.json_path.read_bytes(), raw)
+
+    def test_state_with_duplicate_keys_is_preserved_as_corrupt_backup(self):
+        self.storage.state_path.write_text(
+            '{"seen":[],"seen":["ambiguous"]}', encoding="utf-8"
+        )
+
+        self.assertEqual(self.storage.load_state()["seen"], [])
+        self.assertTrue(
+            self.storage.state_path.with_name("state.json.corrupt").exists()
+        )
+
     def test_append_entry_writes_json_and_csv(self):
         self.storage.append_entry(entry("1"))
         self.storage.append_entry(entry("2"))
