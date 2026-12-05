@@ -149,7 +149,10 @@ class Storage:
         entries = []
         if self.legacy_json_path.exists():
             try:
-                legacy = json.loads(\n                    self.legacy_json_path.read_text(encoding="utf-8"),\n                    object_pairs_hook=_unique_json_object,\n                )
+                legacy = json.loads(
+                    self.legacy_json_path.read_text(encoding="utf-8"),
+                    object_pairs_hook=_unique_json_object,
+                )
             except (OSError, ValueError) as error:
                 raise ValueError(f"Cannot read legacy sentiment log: {error}") from error
             if not isinstance(legacy, list) or any(not isinstance(item, dict) for item in legacy):
