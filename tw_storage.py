@@ -128,7 +128,11 @@ class Storage:
             try:
                 value = json.loads(line.decode("utf-8"), object_pairs_hook=_unique_json_object)
             except (UnicodeDecodeError, ValueError) as error:
-                is_incomplete_tail = index == len(lines) - 1 and not line.endswith((b"\n", b"\r"))
+                if isinstance(error, _DuplicateJSONKey):
+                    raise ValueError(
+                        f"Corrupt JSONL event at line {index + 1}: {error}"
+                    ) from error
+                is_incomplete_tail = index == len(lines) - 1 and not line.endswith((b"\\n", b"\\r"))
                 if is_incomplete_tail:
                     with open(self.json_path, "r+b") as stream:
                         stream.truncate(valid_bytes)
