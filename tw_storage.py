@@ -132,7 +132,7 @@ class Storage:
                     raise ValueError(
                         f"Corrupt JSONL event at line {index + 1}: {error}"
                     ) from error
-                is_incomplete_tail = index == len(lines) - 1 and not line.endswith((b"\\n", b"\\r"))
+                is_incomplete_tail = index == len(lines) - 1 and not line.endswith((b"\n", b"\r"))
                 if is_incomplete_tail:
                     with open(self.json_path, "r+b") as stream:
                         stream.truncate(valid_bytes)
