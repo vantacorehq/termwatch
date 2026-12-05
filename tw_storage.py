@@ -14,6 +14,19 @@ CSV_FIELDS = [
 SEEN_LIMIT = 1000
 
 
+def _csv_safe_row(entry: dict) -> dict:
+    """Neutralize spreadsheet formulas in untrusted text before CSV export."""
+    safe = {}
+    for field in CSV_FIELDS:
+        value = entry.get(field, "")
+        if isinstance(value, str):
+            stripped = value.lstrip()
+            if value.startswith(("\\t", "\\r", "\\n")) or stripped.startswith(("=", "+", "-", "@")):
+                value = "'" + value
+        safe[field] = value
+    return safe
+
+
 class _DuplicateJSONKey(ValueError):
     """Raised when a JSON object repeats a key and would otherwise be ambiguous."""
 
@@ -218,7 +231,7 @@ class Storage:
         def write(stream):
             writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
             writer.writeheader()
-            writer.writerows(entries)
+            writer.writerows(_csv_safe_row(item) for item in entries)
 
         _atomic_write(self.csv_path, write)
         self._csv_ids = {str(item["tweet_id"]) for item in entries if item.get("tweet_id")}
@@ -280,7 +293,7 @@ class Storage:
                     writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS, extrasaction="ignore")
                     if write_header:
                         writer.writeheader()
-                    writer.writerow(entry)
+                    writer.writerow(_csv_safe_row(entry))
                     stream.flush()
                     os.fsync(stream.fileno())
             except BaseException:

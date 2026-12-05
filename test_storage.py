@@ -76,6 +76,23 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(list(rows[0].keys()), CSV_FIELDS)
         self.assertEqual(rows[0]["text"], "hello, world")
 
+    def test_csv_export_neutralizes_formula_like_untrusted_fields(self):
+        malicious = entry("formula")
+        malicious["text"] = " =HYPERLINK(\\\"https://example.invalid\\\",\\\"open\\\")"
+        malicious["summary"] = "\\t=1+1"
+        malicious["candidate_terms"] = "@SUM(1,1)"
+
+        self.storage.append_entry(malicious)
+        rows = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual(rows[0]["text"], "'" + malicious["text"])
+        self.assertEqual(rows[0]["summary"], "'" + malicious["summary"])
+        self.assertEqual(rows[0]["candidate_terms"], "'" + malicious["candidate_terms"])
+
+        # A full rebuild must apply the same protection as incremental append.
+        self.storage.export_csv()
+        rebuilt = list(csv.DictReader(self.storage.csv_path.read_text(encoding="utf-8").splitlines()))
+        self.assertEqual(rebuilt[0]["text"], "'" + malicious["text"])
+
     def test_has_tweet_uses_the_canonical_log(self):
         self.assertFalse(self.storage.has_tweet("1"))
         self.storage.append_entry(entry("1"))
